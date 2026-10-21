@@ -239,7 +239,7 @@ struct DayContent: View {
             if !dayGrades.isEmpty {
                 SmallLabel("Voti")
                 ForEach(Array(dayGrades.enumerated()), id: \.offset) { _, g in
-                    ItemRow(headline: g.subject, overline: g.type, supporting: g.notes, leading: AnyView(GradeCircle(grade: g)))
+                    ItemRow(headline: g.subject, overline: [g.type, g.weightLabel].filter { !$0.isEmpty }.joined(separator: " · "), supporting: g.notes, leading: AnyView(GradeCircle(grade: g)))
                 }
             }
             if !dayAbsences.isEmpty {

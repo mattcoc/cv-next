@@ -114,8 +114,12 @@ enum Checker {
     static func run() async {
         let enabled = AlertKind.enabled
         let accounts = Api().accounts
-        guard !enabled.isEmpty, !accounts.isEmpty else { return }
         let defaults = UserDefaults.standard
+        // Le notifiche spente ripartono da zero: riattivandole non arriva tutto quello che è successo nel frattempo.
+        for account in accounts {
+            for alert in AlertKind.allCases where !enabled.contains(alert) { defaults.removeObject(forKey: "seen-\(alert.rawValue)-\(account.key)") }
+        }
+        guard !enabled.isEmpty, !accounts.isEmpty else { return }
         for account in accounts {
             let api = Api(fixed: account.key)
             let who = accounts.count > 1 ? account.name.firstWord.pretty : nil
@@ -180,12 +184,12 @@ enum Checker {
             return try await api.notices().filter { !$0.read }.map { n in
                 let c = n.attachments.count
                 let pdf = c == 0 ? "" : c == 1 ? "1 PDF allegato" : "\(c) PDF allegati"
-                return News(id: "\(n.id)", title: n.title, body: [n.category.ifBlank ?? "Nuova circolare", pdf].filter { !$0.isEmpty }.joined(separator: " · "), target: "notice:\(n.id)")
+                return News(id: "\(n.id)", title: n.title, body: [n.category.ifBlank ?? "Nuova circolare", NoticeAction.summary(n.actions), pdf].filter { !$0.isEmpty }.joined(separator: " · "), target: "notice:\(n.id)")
             }
         case .grades:
             return try await api.grades().map { g in
                 let id = g.id != 0 ? "\(g.id)" : "\(g.subject)_\(g.date)_\(g.value)"
-                let details = [g.type.trimmed.capFirst, shortDate(g.date), g.counts ? "" : "non fa media", g.notes.trimmed]
+                let details = [g.type.trimmed.capFirst, shortDate(g.date), g.counts ? g.weightLabel.lowercased() : "non fa media", g.notes.trimmed]
                 return News(id: id, title: "\(g.subject): \(g.value)", body: details.filter { !$0.isEmpty }.joined(separator: " · "), target: "grades")
             }
         case .homework:

@@ -59,7 +59,15 @@ extension Event {
 
 /// Avvisa quando il proprio nome compare in agenda (es. "Interrogazione: Rossi, Bianchi").
 enum Mentions {
-    /// Di base il cognome: tutto tranne il primo nome ("Matteo De Rossi" → "De Rossi").
+    /// Di base il cognome dato dal registro, se il nome dell'account inizia o finisce così ("Maria Chiara Rossi" → "Rossi").
+    static func defaultNames(_ account: Account) -> [String] {
+        let name = " \(account.name.plain.trimmed) "
+        let last = account.last.trimmed
+        if last.count >= 2 && (name.hasPrefix(" \(last.plain) ") || name.hasSuffix(" \(last.plain) ")) { return [last.pretty] }
+        return defaultNames(account.name)
+    }
+
+    /// Senza cognome: tutto tranne il primo nome ("Matteo De Rossi" → "De Rossi").
     static func defaultNames(_ accountName: String) -> [String] {
         let words = accountName.trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
         let name = words.count > 1 ? words.dropFirst().joined(separator: " ") : accountName.trimmed
@@ -67,7 +75,7 @@ enum Mentions {
     }
 
     static func names(_ account: Account) -> [String] {
-        guard let raw = UserDefaults.standard.string(forKey: "names|\(account.key)") else { return defaultNames(account.name) }
+        guard let raw = UserDefaults.standard.string(forKey: "names|\(account.key)") else { return defaultNames(account) }
         return raw.split(separator: ",").map { String($0).trimmed }.filter { !$0.isEmpty }
     }
 

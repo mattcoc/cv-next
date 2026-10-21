@@ -14,7 +14,7 @@ enum DebugData {
     static var grades: [Grade] {
         [Grade(subject: "Lingua Inglese", date: day(0), value: "7½", decimal: 7.5, type: "Orale", notes: "Buona esposizione", period: "Trimestre", periodPos: 1, counts: true, id: 1),
          Grade(subject: "Matematica", date: day(-2), value: "8", decimal: 8, type: "Scritto", notes: "", period: "Trimestre", periodPos: 1, counts: true, id: 2),
-         Grade(subject: "Matematica", date: day(-9), value: "6½", decimal: 6.5, type: "Orale", notes: "", period: "Trimestre", periodPos: 1, counts: true, id: 3),
+         Grade(subject: "Matematica", date: day(-9), value: "6½", decimal: 6.5, type: "Orale", notes: "", period: "Trimestre", periodPos: 1, counts: true, id: 3, weight: 0.5),
          Grade(subject: "Storia", date: day(-5), value: "5", decimal: 5, type: "Orale", notes: "", period: "Trimestre", periodPos: 1, counts: true, id: 4),
          Grade(subject: "Matematica", date: day(-16), value: "5½", decimal: 5.5, type: "Scritto", notes: "", period: "Trimestre", periodPos: 1, counts: true, id: 6),
          Grade(subject: "Matematica", date: day(-23), value: "6", decimal: 6, type: "Orale", notes: "", period: "Trimestre", periodPos: 1, counts: true, id: 7),

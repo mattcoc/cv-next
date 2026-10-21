@@ -125,7 +125,7 @@ struct SettingsView: View {
                         .onSubmit { Mentions.save(account, names) }
                         .onAppear { names = Mentions.names(account).joined(separator: ", ") }
                         .onDisappear { Mentions.save(account, names) }
-                    Button("Ripristina") { names = Mentions.defaultNames(account.name).joined(separator: ", "); Mentions.save(account, names) }
+                    Button("Ripristina") { names = Mentions.defaultNames(account).joined(separator: ", "); Mentions.save(account, names) }
                 } header: {
                     Text("Il tuo nome in agenda")
                 } footer: {

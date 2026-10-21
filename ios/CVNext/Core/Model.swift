@@ -124,7 +124,7 @@ final class Model {
 
     var name: String { debugName ?? api.name }
     var account: Account? { api.accounts.first { $0.key == api.current } }
-    var myNames: [String] { account.map(Mentions.names) ?? (debugName.map(Mentions.defaultNames) ?? []) }
+    var myNames: [String] { account.map(Mentions.names) ?? (debugName.map { Mentions.defaultNames($0) } ?? []) }
     var myReminders: [Reminder] { reminders.of(debugName != nil ? "debug" : api.current) }
 
     func refresh(_ list: [any Loadable]) async {

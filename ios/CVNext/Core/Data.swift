@@ -8,6 +8,18 @@ struct Grade: Hashable {
     var periodPos: Int
     var counts: Bool
     var id: Int = 0
+    /// Peso del voto nella media: 1 = 100%.
+    var weight: Double = 1
+
+    /// "Peso 50%" quando il voto non pesa il 100%, altrimenti vuoto.
+    var weightLabel: String { abs(weight - 1) < 1e-6 ? "" : "Peso \(Int((weight * 100).rounded()))%" }
+}
+
+/// Classeviva manda il peso in `weightFactor` come percentuale (100 = peso pieno).
+/// Se arrivasse come frazione (1 = peso pieno) lo si riconosce dal valore: nessun peso reale è sotto il 5%.
+func gradeWeight(_ raw: Double?) -> Double {
+    guard let raw, !raw.isNaN, raw >= 0 else { return 1 }
+    return raw >= 5 ? raw / 100 : raw
 }
 
 struct Event: Hashable {
@@ -25,7 +37,28 @@ struct Notice: Hashable {
     var category: String, code: String
     var id: Int
     var attachments: [Attachment]
+    /// Cosa chiede la circolare sul registro: firma, adesione, risposta o file.
+    var actions: [NoticeAction] = []
 }
+
+enum NoticeAction: String, CaseIterable, Hashable {
+    case sign = "needSign", join = "needJoin", reply = "needReply", file = "needFile"
+
+    var label: String {
+        switch self { case .sign: "firma"; case .join: "adesione"; case .reply: "risposta"; case .file: "un file" }
+    }
+
+    /// "Da firmare", "Richiede adesione e risposta", ...
+    static func summary(_ list: [NoticeAction]) -> String {
+        if list.isEmpty { return "" }
+        if list == [.sign] { return "Da firmare" }
+        let l = list.map(\.label)
+        return "Richiede " + (l.count == 1 ? l[0] : l.dropLast().joined(separator: ", ") + " e " + l.last!)
+    }
+}
+
+/// Testo della circolare e se sul registro risulta già una risposta (firma, adesione, testo o file).
+struct NoticeBody { var text: String; var answered: Bool }
 struct Lesson: Hashable { var date: String; var hour: Int, hours: Int; var subject: String, topic: String, author: String; var cls: String = "" }
 
 struct Period: Hashable {
@@ -66,7 +99,8 @@ extension Api {
                 subject: $0.str("subjectDesc").pretty, date: $0.str("evtDate"), value: $0.str("displayValue"),
                 decimal: $0.double("decimalValue"), type: $0.str("componentDesc"), notes: $0.str("notesForFamily"),
                 period: $0.str("periodDesc"), periodPos: $0.int("periodPos"),
-                counts: $0.str("color") != "blue" && !$0.bool("canceled"), id: $0.int("evtId")
+                counts: $0.str("color") != "blue" && !$0.bool("canceled") && !$0.bool("noAverage") && gradeWeight($0.double("weightFactor")) > 0, id: $0.int("evtId"),
+                weight: gradeWeight($0.double("weightFactor"))
             )
         }.sorted { $0.date > $1.date }
     }
@@ -92,7 +126,10 @@ extension Api {
         let events = o.list("agenda").map { self.event($0) }
         let known = Set(events.map { $0.date + Api.key($0.notes) })
         let start = Day.iso(from), end = Day.iso(to)
-        let web = try? await webGet("/homeworks/index")
+        // Se il registro web non risponde valgono i compiti dell'ultima volta: altrimenti sparirebbero dall'app
+        // e al controllo successivo tornerebbero tutti come notifiche nuove.
+        var web = try? await webGet("/homeworks/index")
+        if web == nil { web = try? await Api.$cacheOnly.withValue(true) { try await webGet("/homeworks/index") } }
         let homework = (web?.list("items") ?? []).map { self.homework($0) }
             .filter { $0.date.count == 10 && $0.date >= start && $0.date <= end && !known.contains($0.date + Api.key($0.notes)) }
         return (events + homework).sorted { $0.date + $0.time < $1.date + $1.time }
@@ -137,16 +174,22 @@ extension Api {
             Notice(
                 title: $0.str("cntTitle"), date: $0.str("pubDT"), read: $0.bool("readStatus"), category: $0.str("cntCategory"),
                 code: $0.str("evtCode"), id: $0.int("pubId"),
-                attachments: $0.list("attachments").map { Attachment(name: $0.str("fileName"), num: $0.int("attachNum", 1)) }
+                attachments: $0.list("attachments").map { Attachment(name: $0.str("fileName"), num: $0.int("attachNum", 1)) },
+                actions: NoticeAction.allCases.filter { a in $0.bool(a.rawValue) }
             )
         }.sorted { $0.date > $1.date }
     }
 
     /// Apre la comunicazione (e la segna come letta). Il testo arriva in HTML.
-    func readNotice(_ n: Notice) async throws -> String {
-        guard let item = try await post("/noticeboard/read/\(n.code)/\(n.id)/101").obj("item") else { return "" }
-        let html = item.str("text")
-        return await MainActor.run { htmlToText(html) }
+    func readNotice(_ n: Notice) async throws -> String { try await openNotice(n).text }
+
+    /// Segna la circolare come letta e ne legge il testo e la risposta già data sul registro.
+    func openNotice(_ n: Notice) async throws -> NoticeBody {
+        let res = try await post("/noticeboard/read/\(n.code)/\(n.id)/101")
+        let html = res.obj("item")?.str("text") ?? ""
+        var text = ""
+        if !html.isEmpty { text = await MainActor.run { htmlToText(html) } }
+        return NoticeBody(text: text, answered: res.obj("reply").map(replyGiven) ?? false)
     }
 
     func attachment(_ n: Notice, _ a: Attachment) async throws -> URL {
@@ -288,8 +331,30 @@ extension Array where Element == Double {
     var avg: Double? { isEmpty ? nil : reduce(0, +) / Double(count) }
 }
 
+/// La risposta conta come data se c'è un'adesione, un testo, un file o una firma (campi null finché non si risponde).
+func replyGiven(_ reply: JSON) -> Bool {
+    if reply.bool("replJoin") { return true }
+    return ["replText", "replFile", "replSign"].contains { k in
+        let v = reply.str(k).trimmed
+        return !v.isEmpty && v != "false" && v != "0"
+    }
+}
+
+/// Somma dei voti moltiplicati per il loro peso e somma dei pesi: la media è sum / weight.
+struct Tally {
+    var sum: Double, weight: Double
+    var avg: Double? { weight > 0 ? sum / weight : nil }
+    init(sum: Double, weight: Double) { self.sum = sum; self.weight = weight }
+    init(_ values: [Double]) { self.init(sum: values.reduce(0, +), weight: Double(values.count)) }
+}
+
 extension Array where Element == Grade {
-    var gradeAvg: Double? { filter(\.counts).compactMap(\.decimal).avg }
+    var tally: Tally {
+        let l = filter { $0.counts && $0.decimal != nil && $0.weight > 0 }
+        return Tally(sum: l.reduce(0) { $0 + $1.decimal! * $1.weight }, weight: l.reduce(0) { $0 + $1.weight })
+    }
+    /// Media ponderata dei voti che fanno media, come nel registro.
+    var gradeAvg: Double? { tally.avg }
     var subjectsAvg: Double? { Dictionary(grouping: self, by: \.subject).values.compactMap { $0.gradeAvg }.avg }
 }
 
@@ -298,16 +363,18 @@ enum Needed { case reached, one(Double), two(Double), impossible }
 
 private func quarterUp(_ x: Double) -> Double { (x * 4 - 1e-9).rounded(.up) / 4 }
 
-/// Il voto minimo al prossimo compito per non scendere sotto [target].
-func keepGrade(_ values: [Double], _ target: Double) -> Double {
-    min(max(quarterUp(target * Double(values.count + 1) - values.reduce(0, +)), 1), 10)
+/// Il voto minimo al prossimo compito (con peso pieno) per non scendere sotto [target].
+func keepGrade(_ t: Tally, _ target: Double) -> Double {
+    min(max(quarterUp(target * (t.weight + 1) - t.sum), 1), 10)
 }
+func keepGrade(_ values: [Double], _ target: Double) -> Double { keepGrade(Tally(values), target) }
 
-func neededGrade(_ values: [Double], _ target: Double) -> Needed {
-    let sum = values.reduce(0, +)
-    if !values.isEmpty && sum / Double(values.count) >= target { return .reached }
-    let one = quarterUp(target * Double(values.count + 1) - sum)
+/// Il voto che serve ai prossimi compiti, ognuno con peso pieno, per arrivare a [target].
+func neededGrade(_ t: Tally, _ target: Double) -> Needed {
+    if t.weight > 0 && t.sum / t.weight >= target - 1e-9 { return .reached }
+    let one = quarterUp(target * (t.weight + 1) - t.sum)
     if one <= 10 { return .one(max(one, 1)) }
-    let two = quarterUp((target * Double(values.count + 2) - sum) / 2)
+    let two = quarterUp((target * (t.weight + 2) - t.sum) / 2)
     return two <= 10 ? .two(two) : .impossible
 }
+func neededGrade(_ values: [Double], _ target: Double) -> Needed { neededGrade(Tally(values), target) }

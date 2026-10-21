@@ -221,6 +221,8 @@ extension HomeView {
     /// Apre la pagina chiesta da una notifica o da una scorciatoia dell'icona.
     func route() async {
         guard let t = router.target, router.account == nil || router.account == model.api.current else { return }
+        // Va azzerato: altrimenti una seconda notifica dello stesso account, dopo essere tornati su un altro, non cambierebbe account.
+        router.account = nil
         if t.hasPrefix("notice:") {
             model.tab = .notices
             let id = String(t.dropFirst("notice:".count))

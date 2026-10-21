@@ -25,6 +25,8 @@ enum Endpoints {
 enum WebLinks {
     static let home = "\(Endpoints.web)/home/app/default/menu_webinfoschool_studenti.php"
     static let meetings = "\(Endpoints.web)/fml/app/default/genitori_colloqui.php"
+    /// Bacheca del registro web: firme, adesioni e risposte alle circolari si fanno da qui.
+    static let noticeboard = "\(Endpoints.web)/sif/app/default/bacheca_personale.php"
     static let desk = "\(Endpoints.web)/fml/app/default/alunni_sportello.php"
     static let certificates = "\(Endpoints.web)/cvv/app/default/att_cert_studente.php"
     static let payments = "\(Endpoints.web)/pfo/app/default/scadenze.php"

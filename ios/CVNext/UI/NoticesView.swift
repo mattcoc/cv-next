@@ -62,10 +62,10 @@ struct NoticesView: View {
 
     @ViewBuilder private var content: some View {
         let list = model.notices.data ?? []
-        let categories = ["Tutte"] + uniqueCategories(list)
+        let categories = ["Tutte"] + (list.contains { !$0.actions.isEmpty } ? [todoFilter] : []) + uniqueCategories(list)
         let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
         let shown = list.filter { n in
-            (filter == "Tutte" || n.category == filter) && words.allSatisfy { w in
+            (filter == "Tutte" || n.category == filter || (filter == todoFilter && !n.actions.isEmpty)) && words.allSatisfy { w in
                 n.title.lowercased().contains(w) || n.category.lowercased().contains(w) || n.attachments.contains { $0.name.lowercased().contains(w) }
             }
         }
@@ -85,6 +85,9 @@ struct NoticesView: View {
     }
 }
 
+/// Filtro delle circolari che chiedono firma, adesione, risposta o file.
+private let todoFilter = "Da firmare o rispondere"
+
 private func uniqueCategories(_ list: [Notice]) -> [String] {
     var seen = Set<String>()
     return list.map(\.category).filter { !$0.trimmed.isEmpty && seen.insert($0).inserted }
@@ -99,7 +102,8 @@ private struct NoticeRow: View {
         ItemRow(
             headline: notice.title,
             overline: [shortDate(notice.date), notice.category].filter { !$0.trimmed.isEmpty }.joined(separator: " · "),
-            supporting: count == 0 ? nil : count == 1 ? "1 PDF allegato" : "\(count) PDF allegati",
+            supporting: [NoticeAction.summary(notice.actions), count == 0 ? "" : count == 1 ? "1 PDF allegato" : "\(count) PDF allegati"]
+                .filter { !$0.isEmpty }.joined(separator: " · ").ifBlank,
             bold: !notice.read, interactive: true,
             leading: AnyView(Circle().fill(notice.read ? Color.gray.opacity(0.35) : tint).frame(width: 10, height: 10)),
             trailing: AnyView(Group {
@@ -120,7 +124,9 @@ struct NoticeView: View {
     let notice: Notice
     @Environment(Model.self) private var model
     @State private var text: String?
+    @State private var answered = false
     @State private var error: String?
+    @Environment(\.openURL) private var openURL
     @State private var opening: Int?
     @State private var preview: URL?
     @State private var failed: String?
@@ -141,6 +147,8 @@ struct NoticeView: View {
             } else {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 32)
             }
+
+            if !notice.actions.isEmpty { actionCard }
 
             if !notice.attachments.isEmpty {
                 Header(text: notice.attachments.count == 1 ? "Allegato" : "Allegati")
@@ -170,10 +178,31 @@ struct NoticeView: View {
         .onDisappear { Task { await model.notices.refresh() } }
     }
 
+    /// La circolare chiede firma, adesione, risposta o file: dall'app non si può ancora fare
+    /// (il formato della risposta di Classeviva non è documentato e un invio sbagliato non si annulla), quindi si apre la bacheca del registro.
+    private var actionCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(answered ? "Sul registro risulta già la tua risposta" : NoticeAction.summary(notice.actions)).font(.headline)
+            Text(answered ? "Se devi cambiarla, aprila nella bacheca del registro."
+                 : "Per ora si fa dalla bacheca del registro: tocca il pulsante e cerca questa circolare.")
+                .font(.subheadline).foregroundStyle(.subtle)
+            Button { if let url = URL(string: WebLinks.noticeboard) { openURL(url) } } label: {
+                Label("Apri nel registro", systemImage: "arrow.up.right.square").font(.subheadline.weight(.semibold))
+            }
+            .buttonStyle(.glass)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(answered ? nil : .orange, padding: 16)
+    }
+
     private func load() async {
         error = nil
         guard model.debugName == nil else { text = "Testo della comunicazione di esempio."; return }
-        do { text = try await model.api.readNotice(notice) } catch { self.error = error.userText }
+        do {
+            let body = try await model.api.openNotice(notice)
+            text = body.text
+            answered = body.answered
+        } catch { self.error = error.userText }
     }
 
     private func open(_ a: Attachment) {

@@ -73,7 +73,7 @@ struct GradesView: View {
         } else {
             let fresh = model.freshGrades
             ForEach(Array(grades.enumerated()), id: \.offset) { _, g in
-                ItemRow(headline: g.subject, overline: [shortDate(g.date), g.type].filter { !$0.isEmpty }.joined(separator: " · "),
+                ItemRow(headline: g.subject, overline: [shortDate(g.date), g.type, g.weightLabel].filter { !$0.isEmpty }.joined(separator: " · "),
                         supporting: g.notes, bold: fresh.contains(g.key), leading: AnyView(GradeCircle(grade: g)),
                         trailing: fresh.contains(g.key) ? AnyView(NewBadge()) : nil)
             }
@@ -193,7 +193,7 @@ struct SubjectView: View {
                 let g = groups[pos] ?? []
                 Header(text: "\(periodName(pos)) · media \(g.gradeAvg.map(num) ?? "–")")
                 ForEach(Array(g.enumerated()), id: \.offset) { _, grade in
-                    ItemRow(headline: grade.type.ifBlank ?? "Voto", overline: longDate(grade.date), supporting: grade.notes, leading: AnyView(GradeCircle(grade: grade)))
+                    ItemRow(headline: grade.type.ifBlank ?? "Voto", overline: [longDate(grade.date), grade.weightLabel].filter { !$0.isEmpty }.joined(separator: " · "), supporting: grade.notes, leading: AnyView(GradeCircle(grade: grade)))
                 }
             }
         }
@@ -210,7 +210,7 @@ private struct TargetCard: View {
 
     var body: some View {
         if let pos = periods.first(where: { $0.current })?.pos ?? list.map(\.periodPos).max() {
-            let values = list.filter { $0.periodPos == pos && $0.counts }.compactMap(\.decimal)
+            let values = list.filter { $0.periodPos == pos }.tally
             let periodName = periods.first { $0.pos == pos }?.name ?? list.first { $0.periodPos == pos }?.period.pretty ?? ""
             let t = Double(target)
             let text: String = {
@@ -244,7 +244,7 @@ private struct TrendCard: View {
         let points = list.filter { $0.counts && $0.decimal != nil }.sorted { $0.date < $1.date }
         if points.count >= 2 {
             let values = points.map { $0.decimal ?? 0 }
-            let averages = values.indices.map { i in Array(values[0...i]).avg ?? 0 }
+            let averages = points.indices.map { i in Array(points[0...i]).gradeAvg ?? values[i] }
             let low = max(floor(min(values.min() ?? 6, averages.min() ?? 6) - 1), 1)
             let picked = min(max(selection ?? points.count - 1, 0), points.count - 1)
             let g = points[picked]
@@ -255,7 +255,7 @@ private struct TrendCard: View {
                     Label("Voti", systemImage: "circle.fill").labelStyle(.titleAndIcon).font(.caption2).foregroundStyle(.subtle)
                     Label("Media", systemImage: "line.diagonal").font(.caption2).foregroundStyle(tint)
                 }
-                Text("\(g.value) · \(g.type.ifBlank ?? "Voto") · \(shortDate(g.date)) · media \(num(averages[picked]))").font(.subheadline)
+                Text("\([g.value, g.type.ifBlank ?? "Voto", g.weightLabel.lowercased(), shortDate(g.date)].filter { !$0.isEmpty }.joined(separator: " · ")) · media \(num(averages[picked]))").font(.subheadline)
                 Chart {
                     RuleMark(y: .value("Sufficienza", 6))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 4]))

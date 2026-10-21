@@ -11,9 +11,9 @@ struct ChoiceNeeded: Error { let choices: [Student] }
 
 struct Student: Hashable { let ident: String; let name: String; let school: String }
 
-/// [key] distingue gli studenti che condividono le stesse credenziali.
+/// [key] distingue gli studenti che condividono le stesse credenziali; [last] è il cognome come lo dà il registro.
 struct Account: Hashable, Identifiable {
-    let key: String; let uid: String; let name: String
+    let key: String; let uid: String; let name: String; var last: String = ""
     var id: String { key }
 }
 
@@ -63,7 +63,7 @@ final class Api {
 
     private func account() -> JSON? { stored().first { key($0) == current } }
 
-    var accounts: [Account] { stored().map { Account(key: key($0), uid: $0.str("uid"), name: $0.str("name")) } }
+    var accounts: [Account] { stored().map { Account(key: key($0), uid: $0.str("uid"), name: $0.str("name"), last: $0.str("last")) } }
     var current: String? { fixed ?? defaults.string(forKey: "current") }
     var name: String { account()?.str("name") ?? "" }
     var uid: String { account()?.str("uid") ?? "" }
@@ -102,6 +102,13 @@ final class Api {
     private func saveSession(_ key: String, _ res: JSON) {
         Keychain.put("token|\(key)", res.str("token"))
         Keychain.put("id|\(key)", res.str("ident").filter(\.isNumber))
+        // Il cognome serve per riconoscere il proprio nome in agenda anche con due nomi di battesimo.
+        let last = res.str("lastName").trimmed
+        var list = stored()
+        if !last.isEmpty, let i = list.firstIndex(where: { self.key($0) == key }), list[i].str("last") != last {
+            list[i]["last"] = last
+            save(list)
+        }
     }
 
     func switchTo(_ key: String) { defaults.set(key, forKey: "current") }

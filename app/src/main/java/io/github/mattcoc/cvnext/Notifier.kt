@@ -199,6 +199,8 @@ class CheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         accounts.forEach { account ->
             val api = Api(applicationContext, account.key)
             val who = if (accounts.size > 1) account.name.substringBefore(' ').pretty() else null
+            // Le notifiche spente ripartono da zero: riattivandole non arriva tutto quello che è successo nel frattempo.
+            (Alert.entries - settings.alerts).forEach { prefs.edit().remove("${it.name}-${account.key}").apply() }
             settings.alerts.forEach { alert ->
                 runCatching {
                     val items = fetch(api, alert, account)
@@ -221,11 +223,11 @@ class CheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     private suspend fun fetch(api: Api, alert: Alert, account: Account): List<News> = when (alert) {
         Alert.Notices -> api.notices().filter { !it.read }.map { n ->
             val pdf = when (n.attachments.size) { 0 -> ""; 1 -> "1 PDF allegato"; else -> "${n.attachments.size} PDF allegati" }
-            News("${n.id}", n.title, listOf(n.category.ifBlank { "Nuova circolare" }, pdf).filter(String::isNotBlank).joinToString(" · "), "notice:${n.id}")
+            News("${n.id}", n.title, listOf(n.category.ifBlank { "Nuova circolare" }, NoticeAction.summary(n.actions), pdf).filter(String::isNotBlank).joinToString(" · "), "notice:${n.id}")
         }
         Alert.Grades -> api.grades().map { g ->
             val id = if (g.id != 0L) "${g.id}" else "${g.subject}_${g.date}_${g.value}"
-            val details = listOf(g.type.replaceFirstChar { it.uppercase() }, shortDate(g.date), if (g.counts) "" else "non fa media", g.notes)
+            val details = listOf(g.type.replaceFirstChar { it.uppercase() }, shortDate(g.date), if (g.counts) g.weightLabel.lowercase() else "non fa media", g.notes)
             News(id, "${g.subject}: ${g.value}", details.filter(String::isNotBlank).joinToString(" · "), "Voti")
         }
         Alert.Homework -> api.agenda().map { e ->

@@ -837,13 +837,16 @@ fun NoticesScreen(list: List<Notice>, onOpen: (Notice) -> Unit, onReadAll: suspe
             ).show()
         }
     }
-    val categories = remember(list) { listOf("Tutte") + list.map { it.category }.filter(String::isNotBlank).distinct() }
+    val categories = remember(list) {
+        listOf("Tutte") + (if (list.any { it.actions.isNotEmpty() }) listOf(TODO_FILTER) else emptyList()) +
+            list.map { it.category }.filter(String::isNotBlank).distinct()
+    }
     var filter by rememberSaveable { mutableStateOf("Tutte") }
     var query by rememberSaveable { mutableStateOf("") }
     val c = MaterialTheme.colorScheme
     val words = query.trim().lowercase().split(Regex("\\s+")).filter(String::isNotBlank)
     val shown = list.filter { n ->
-        (filter == "Tutte" || n.category == filter) &&
+        (filter == "Tutte" || n.category == filter || (filter == TODO_FILTER && n.actions.isNotEmpty())) &&
             words.all { w -> w in n.title.lowercase() || w in n.category.lowercase() || n.attachments.any { w in it.name.lowercase() } }
     }
     Screen {
@@ -869,11 +872,14 @@ fun NoticesScreen(list: List<Notice>, onOpen: (Notice) -> Unit, onReadAll: suspe
         animItems(shown, "n-$filter-${words.isEmpty()}", 1) {
             Item(
                 it.title, listOf(shortDate(it.date), it.category).filter(String::isNotBlank).joinToString(" · "),
-                when (it.attachments.size) {
-                    0 -> null
-                    1 -> "1 PDF allegato"
-                    else -> "${it.attachments.size} PDF allegati"
-                },
+                listOfNotNull(
+                    NoticeAction.summary(it.actions).ifBlank { null },
+                    when (it.attachments.size) {
+                        0 -> null
+                        1 -> "1 PDF allegato"
+                        else -> "${it.attachments.size} PDF allegati"
+                    }
+                ).joinToString(" · ").ifBlank { null },
                 bold = !it.read, onClick = { onOpen(it) },
                 leading = { Box(Modifier.size(10.dp).clip(CircleShape).background(if (it.read) c.outlineVariant else c.primary)) },
                 trailing = { AttachBadge(it.attachments.size) }
@@ -881,6 +887,9 @@ fun NoticesScreen(list: List<Notice>, onOpen: (Notice) -> Unit, onReadAll: suspe
         }
     }
 }
+
+/** Filtro delle circolari che chiedono firma, adesione, risposta o file. */
+const val TODO_FILTER = "Da firmare o rispondere"
 
 /** Chiede conferma prima di segnare come lette tutte le circolari; [done] non nullo mostra l'avanzamento. */
 @Composable
@@ -970,7 +979,7 @@ fun DayContent(
         }
         if (dayGrades.isNotEmpty()) {
             small("Voti")
-            dayGrades.forEach { g -> Item(g.subject, g.type, g.notes, expandable = true, leading = { GradeCircle(g) }) }
+            dayGrades.forEach { g -> Item(g.subject, listOf(g.type, g.weightLabel).filter(String::isNotBlank).joinToString(" · "), g.notes, expandable = true, leading = { GradeCircle(g) }) }
         }
         if (dayAbsences.isNotEmpty()) {
             small("Presenze")

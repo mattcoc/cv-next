@@ -14,7 +14,7 @@ object DebugData {
     val grades = listOf(
         Grade("Lingua Inglese", day(0), "7½", 7.5, "Orale", "Buona esposizione", "Trimestre", 1, true, 1),
         Grade("Matematica", day(-2), "8", 8.0, "Scritto", "", "Trimestre", 1, true, 2),
-        Grade("Matematica", day(-9), "6½", 6.5, "Orale", "", "Trimestre", 1, true, 3),
+        Grade("Matematica", day(-9), "6½", 6.5, "Orale", "", "Trimestre", 1, true, 3, 0.5),
         Grade("Storia", day(-5), "5", 5.0, "Orale", "", "Trimestre", 1, true, 4),
         Grade("Matematica", day(-16), "5½", 5.5, "Scritto", "", "Trimestre", 1, true, 6),
         Grade("Matematica", day(-23), "6", 6.0, "Orale", "", "Trimestre", 1, true, 7),

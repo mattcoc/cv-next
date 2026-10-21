@@ -4,6 +4,7 @@ import org.json.JSONObject
 import android.text.Html
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -11,8 +12,23 @@ import java.util.Locale
 
 data class Grade(
     val subject: String, val date: String, val value: String, val decimal: Double?,
-    val type: String, val notes: String, val period: String, val periodPos: Int, val counts: Boolean, val id: Long = 0
-)
+    val type: String, val notes: String, val period: String, val periodPos: Int, val counts: Boolean, val id: Long = 0,
+    /** Peso del voto nella media: 1.0 = 100%. */
+    val weight: Double = 1.0
+) {
+    /** "Peso 50%" quando il voto non pesa il 100%, altrimenti vuoto. */
+    val weightLabel get() = if (Math.abs(weight - 1.0) < 1e-6) "" else "Peso ${Math.round(weight * 100)}%"
+}
+
+/**
+ * Classeviva manda il peso in `weightFactor` come percentuale (100 = peso pieno).
+ * Se arrivasse come frazione (1 = peso pieno) lo si riconosce dal valore: nessun peso reale è sotto il 5%.
+ */
+fun gradeWeight(raw: Double?): Double = when {
+    raw == null || raw.isNaN() || raw < 0 -> 1.0
+    raw >= 5 -> raw / 100
+    else -> raw
+}
 data class Event(
     val date: String, val time: String, val subject: String, val author: String, val notes: String,
     val homework: Boolean, val id: Long = 0, val cls: String = ""
@@ -23,8 +39,26 @@ data class Absence(val date: String, val type: String, val justified: Boolean, v
 data class Attachment(val name: String, val num: Int)
 data class Notice(
     val title: String, val date: String, val read: Boolean, val category: String,
-    val code: String, val id: Long, val attachments: List<Attachment>
+    val code: String, val id: Long, val attachments: List<Attachment>,
+    /** Cosa chiede la circolare sul registro: firma, adesione, risposta o file. */
+    val actions: List<NoticeAction> = emptyList()
 )
+
+enum class NoticeAction(val key: String, val label: String) {
+    Sign("needSign", "firma"), Join("needJoin", "adesione"), Reply("needReply", "risposta"), File("needFile", "un file");
+
+    companion object {
+        /** "Da firmare", "Richiede adesione e risposta", ... */
+        fun summary(list: List<NoticeAction>): String = when {
+            list.isEmpty() -> ""
+            list == listOf(Sign) -> "Da firmare"
+            else -> "Richiede " + list.map { it.label }.let { l -> if (l.size == 1) l[0] else l.dropLast(1).joinToString(", ") + " e " + l.last() }
+        }
+    }
+}
+
+/** Testo della circolare e se sul registro risulta già una risposta (firma, adesione, testo o file). */
+data class NoticeBody(val text: String, val answered: Boolean)
 data class Lesson(val date: String, val hour: Int, val hours: Int, val subject: String, val topic: String, val author: String, val cls: String = "")
 
 private fun JSONObject.list(key: String) = optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
@@ -39,8 +73,9 @@ suspend fun Api.grades() = get("/grades").list("grades").map {
         it.str("subjectDesc").pretty(), it.str("evtDate"), it.str("displayValue"),
         if (it.isNull("decimalValue")) null else it.getDouble("decimalValue"),
         it.str("componentDesc"), it.str("notesForFamily"), it.str("periodDesc"), it.optInt("periodPos"),
-        it.str("color") != "blue" && !it.optBoolean("canceled"), it.optLong("evtId")
-    )
+        it.str("color") != "blue" && !it.optBoolean("canceled") && !it.optBoolean("noAverage"), it.optLong("evtId"),
+        gradeWeight(if (it.isNull("weightFactor")) null else it.optDouble("weightFactor"))
+    ).let { g -> if (g.weight <= 0) g.copy(counts = false) else g }
 }.sortedByDescending { it.date }
 
 /** Anno scolastico in corso, da settembre ad agosto. */
@@ -72,12 +107,17 @@ private fun String.key() = plain().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim(
  * (rest/v1): si aggiungono quelli che scadono nel periodo, saltando quelli già presenti in agenda con lo stesso testo.
  */
 suspend fun Api.agenda(
-    from: LocalDate = LocalDate.now().minusDays(30), to: LocalDate = LocalDate.now().plusDays(30)
+    from: LocalDate = LocalDate.now().minusDays(30), to: LocalDate = LocalDate.now().plusDays(30), cacheAs: String? = null
 ): List<Event> {
     val f = DateTimeFormatter.BASIC_ISO_DATE
-    val events = get("/agenda/all/${from.format(f)}/${to.format(f)}").list("agenda").map { it.event() }
+    val path = "/agenda/all/${from.format(f)}/${to.format(f)}"
+    val events = (if (cacheAs != null) get(path, cacheAs) else get(path)).list("agenda").map { it.event() }
     val known = events.map { it.date + it.notes.key() }.toSet()
-    val homework = runCatching { webGet("/homeworks/index").list("items").map { it.homework() } }.getOrDefault(emptyList())
+    // Se il registro web non risponde valgono i compiti dell'ultima volta: altrimenti sparirebbero dall'app
+    // e al controllo successivo tornerebbero tutti come notifiche nuove.
+    val homework = runCatching { webGet("/homeworks/index") }
+        .recoverCatching { withContext(CacheOnly) { webGet("/homeworks/index") } }
+        .getOrNull()?.list("items").orEmpty().map { it.homework() }
         .filter { it.date.length == 10 && it.date >= from.toString() && it.date <= to.toString() && it.date + it.notes.key() !in known }
     return (events + homework).sortedBy { it.date + it.time }
 }
@@ -97,13 +137,26 @@ suspend fun Api.notices() = get("/noticeboard").list("items").map {
     Notice(
         it.str("cntTitle"), it.str("pubDT"), it.optBoolean("readStatus"), it.str("cntCategory"),
         it.str("evtCode"), it.optLong("pubId"),
-        it.list("attachments").map { a -> Attachment(a.str("fileName"), a.optInt("attachNum", 1)) }
+        it.list("attachments").map { a -> Attachment(a.str("fileName"), a.optInt("attachNum", 1)) },
+        NoticeAction.entries.filter { a -> it.optBoolean(a.key) }
     )
 }.sortedByDescending { it.date }
 
-suspend fun Api.readNotice(n: Notice): String {
-    val item = post("/noticeboard/read/${n.code}/${n.id}/101").optJSONObject("item") ?: return ""
-    return Html.fromHtml(item.str("text"), Html.FROM_HTML_MODE_COMPACT).toString().trim()
+suspend fun Api.readNotice(n: Notice): String = openNotice(n).text
+
+/** Segna la circolare come letta e ne legge il testo e la risposta già data sul registro. */
+suspend fun Api.openNotice(n: Notice): NoticeBody {
+    val res = post("/noticeboard/read/${n.code}/${n.id}/101")
+    val text = res.optJSONObject("item")?.let { Html.fromHtml(it.str("text"), Html.FROM_HTML_MODE_COMPACT).toString().trim() }.orEmpty()
+    return NoticeBody(text, res.optJSONObject("reply")?.answered() == true)
+}
+
+/** La risposta conta come data se c'è un'adesione, un testo, un file o una firma (campi null finché non si risponde). */
+fun JSONObject.answered(): Boolean {
+    if (optBoolean("replJoin")) return true
+    return listOf("replText", "replFile", "replSign").any { k ->
+        has(k) && !isNull(k) && optString(k).let { it.isNotBlank() && it != "false" && it != "0" }
+    }
 }
 
 suspend fun Api.attachment(dir: File, n: Notice, a: Attachment): File {
@@ -274,11 +327,20 @@ fun shortDate(s: String) = runCatching { LocalDate.parse(s.take(10)).format(shor
 fun monthName(s: String) = runCatching { YearMonth.parse(s.take(7)).format(monthFmt).replaceFirstChar { c -> c.uppercase() } }.getOrDefault(s)
 
 fun List<Double>.avg() = if (isEmpty()) null else average()
-fun List<Grade>.gradeAvg() = filter { it.counts }.mapNotNull { it.decimal }.avg()
+
+/** Somma dei voti moltiplicati per il loro peso e somma dei pesi: la media è [sum] / [weight]. */
+data class Tally(val sum: Double, val weight: Double) {
+    val avg get() = if (weight > 0) sum / weight else null
+}
+fun List<Grade>.tally() = filter { it.counts && it.decimal != null && it.weight > 0 }.let { l -> Tally(l.sumOf { it.decimal!! * it.weight }, l.sumOf { it.weight }) }
+fun List<Double>.tally() = Tally(sum(), size.toDouble())
+
+/** Media ponderata dei voti che fanno media, come nel registro. */
+fun List<Grade>.gradeAvg() = tally().avg
 fun List<Grade>.subjectsAvg() = groupBy { it.subject }.values.mapNotNull { it.gradeAvg() }.avg()
 fun num(x: Double) = String.format(ita, "%.2f", x)
 
-/** Cosa serve per portare la media dei voti [values] almeno a [target]. */
+/** Cosa serve per portare la media dei voti almeno a [target]. */
 sealed interface Needed {
     data object Reached : Needed
     data class One(val grade: Double) : Needed
@@ -288,18 +350,19 @@ sealed interface Needed {
 
 private fun quarterUp(x: Double) = Math.ceil(x * 4 - 1e-9) / 4
 
-/** Il voto minimo al prossimo compito per non scendere sotto [target]. */
-fun keepGrade(values: List<Double>, target: Double) = quarterUp(target * (values.size + 1) - values.sum()).coerceIn(1.0, 10.0)
+/** Il voto minimo al prossimo compito (con peso pieno) per non scendere sotto [target]. */
+fun keepGrade(t: Tally, target: Double) = quarterUp(target * (t.weight + 1) - t.sum).coerceIn(1.0, 10.0)
+fun keepGrade(values: List<Double>, target: Double) = keepGrade(values.tally(), target)
 
-fun neededGrade(values: List<Double>, target: Double): Needed {
-    val sum = values.sum()
-    if (values.isNotEmpty() && sum / values.size >= target) return Needed.Reached
-    fun round(x: Double) = quarterUp(x)
-    val one = round(target * (values.size + 1) - sum)
+/** Il voto che serve ai prossimi compiti, ognuno con peso pieno, per arrivare a [target]. */
+fun neededGrade(t: Tally, target: Double): Needed {
+    if (t.weight > 0 && t.sum / t.weight >= target - 1e-9) return Needed.Reached
+    val one = quarterUp(target * (t.weight + 1) - t.sum)
     if (one <= 10) return Needed.One(one.coerceAtLeast(1.0))
-    val two = round((target * (values.size + 2) - sum) / 2)
+    val two = quarterUp((target * (t.weight + 2) - t.sum) / 2)
     return if (two <= 10) Needed.Two(two) else Needed.Impossible
 }
+fun neededGrade(values: List<Double>, target: Double) = neededGrade(values.tally(), target)
 
 data class NoteItem(val type: String, val date: String, val author: String, val text: String, val read: Boolean, val id: Long = 0, val code: String = "") {
     /** Classeviva manda il testo delle note non ancora lette come "...": si ottiene solo segnandole come lette. */

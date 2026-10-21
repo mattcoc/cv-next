@@ -777,7 +777,7 @@ private fun NamesDialog(account: Account, onDismiss: () -> Unit) {
             TextButton({ Mentions.save(context, account, text); onDismiss() }) { Text("Salva") }
         },
         dismissButton = {
-            TextButton({ Mentions.save(context, account, Mentions.defaultNames(account.name).joinToString(", ")); onDismiss() }) { Text("Ripristina") }
+            TextButton({ Mentions.save(context, account, Mentions.defaultNames(account).joinToString(", ")); onDismiss() }) { Text("Ripristina") }
         }
     )
 }

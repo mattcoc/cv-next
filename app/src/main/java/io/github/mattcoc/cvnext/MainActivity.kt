@@ -473,7 +473,7 @@ fun Home(api: Api, settings: Settings, target: MutableState<String?>, pendingAcc
     val lessons = remember { Res { LocalDate.now().let { api.lessons(it.minusDays(30), it) } } }
     val grades = remember { Res { api.grades() } }
     val agenda = remember { Res { api.agenda() } }
-    val yearAgenda = remember { Res { schoolYear().let { (from, to) -> api.agenda(from, to) } } }
+    val yearAgenda = remember { Res { schoolYear().let { (from, to) -> api.agenda(from, to, "/agenda/year") } } }
     val charges = remember { Res { api.charges() } }
     val lastYear = remember { Res { api.lastYearGrades() } }
     val absences = remember { Res { api.absences() } }

@@ -54,7 +54,15 @@ val Event.isTest get() = TestDetector.isTest("$notes ${if (homework) "" else sub
 object Mentions {
     private fun prefs(context: Context) = context.getSharedPreferences("mentions", Context.MODE_PRIVATE)
 
-    /** Di base il cognome: tutto tranne il primo nome ("Matteo De Rossi" → "De Rossi"). */
+    /** Di base il cognome dato dal registro, se il nome dell'account inizia o finisce così ("Maria Chiara Rossi" → "Rossi"). */
+    fun defaultNames(account: Account): List<String> {
+        val name = " ${account.name.plain().trim()} "
+        val last = account.last.trim()
+        return if (last.length >= 2 && (name.startsWith(" ${last.plain()} ") || name.endsWith(" ${last.plain()} "))) listOf(last.pretty())
+        else defaultNames(account.name)
+    }
+
+    /** Senza cognome: tutto tranne il primo nome ("Matteo De Rossi" → "De Rossi"). */
     fun defaultNames(accountName: String): List<String> {
         val words = accountName.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         return listOf(if (words.size > 1) words.drop(1).joinToString(" ") else accountName.trim()).filter { it.isNotBlank() }
@@ -62,7 +70,7 @@ object Mentions {
 
     fun names(context: Context, account: Account): List<String> =
         prefs(context).getString("names|${account.key}", null)?.split(',')?.map { it.trim() }?.filter { it.isNotBlank() }
-            ?: defaultNames(account.name)
+            ?: defaultNames(account)
 
     fun save(context: Context, account: Account, names: String) {
         prefs(context).edit().putString("names|${account.key}", names).apply()

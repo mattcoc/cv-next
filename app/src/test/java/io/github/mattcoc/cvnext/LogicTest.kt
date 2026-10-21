@@ -32,6 +32,32 @@ class LogicTest {
     }
 
     @Test
+    fun averagesUseGradeWeights() {
+        val w = listOf(grade("Matematica", 4.0).copy(weight = 0.5), grade("Matematica", 8.0))
+        assertEquals((4.0 * 0.5 + 8.0) / 1.5, w.gradeAvg()!!, 1e-9)
+        assertEquals(null, listOf(grade("Matematica", 9.0).copy(weight = 0.0)).gradeAvg())
+    }
+
+    @Test
+    fun weightFactorIsAPercentage() {
+        assertEquals(1.0, gradeWeight(100.0), 1e-9)
+        assertEquals(0.5, gradeWeight(50.0), 1e-9)
+        assertEquals(1.0, gradeWeight(null), 1e-9)
+        assertEquals(0.5, gradeWeight(0.5), 1e-9)
+        assertEquals(0.0, gradeWeight(0.0), 1e-9)
+        assertEquals("Peso 50%", grade("Storia", 6.0).copy(weight = 0.5).weightLabel)
+        assertEquals("", grade("Storia", 6.0).weightLabel)
+    }
+
+    @Test
+    fun neededGradeWithWeights() {
+        // 5 al 50%: per arrivare a 6 il prossimo voto pieno deve valere 6,5 (5·0,5 + x = 6·1,5).
+        val t = listOf(grade("Storia", 5.0).copy(weight = 0.5)).tally()
+        assertEquals(Needed.One(6.5), neededGrade(t, 6.0))
+        assertEquals(Needed.Reached, neededGrade(listOf(grade("Storia", 4.0).copy(weight = 0.25), grade("Storia", 7.0)).tally(), 6.0))
+    }
+
+    @Test
     fun noGradesMeansNoAverage() {
         assertEquals(null, emptyList<Grade>().gradeAvg())
     }
@@ -112,6 +138,16 @@ class LogicTest {
         assertTrue(Mentions.matches("Recupero per Nicolò", listOf("Nicolo")))
         assertFalse(Mentions.matches("Interrogazione: Rossini", listOf("Rossi")))
         assertFalse(Mentions.matches("Interrogazione: Al", listOf("Al")))
+    }
+
+    @Test
+    fun defaultNameUsesSurname() {
+        assertEquals(listOf("Rossi"), Mentions.defaultNames(Account("k", "u", "Maria Chiara Rossi", "ROSSI")))
+        assertEquals(listOf("De Rossi"), Mentions.defaultNames(Account("k", "u", "Matteo De Rossi", "DE ROSSI")))
+        assertEquals(listOf("Rossi"), Mentions.defaultNames(Account("k", "u", "Rossi Matteo", "ROSSI")))
+        // Cognome che non corrisponde al nome dell'account: si torna alla regola di prima.
+        assertEquals(listOf("Bianchirossi"), Mentions.defaultNames(Account("k", "u", "Mario Bianchirossi", "Rossi")))
+        assertEquals(listOf("De Rossi"), Mentions.defaultNames(Account("k", "u", "Matteo De Rossi")))
     }
 
     @Test

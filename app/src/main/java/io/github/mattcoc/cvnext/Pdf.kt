@@ -64,6 +64,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -344,7 +345,8 @@ fun sharePdf(context: Context, file: File, title: String) {
 fun NoticeScreen(api: Api, notice: Notice, onClose: () -> Unit) {
     val context = LocalContext.current
     var attachment by remember { mutableStateOf(notice.attachments.firstOrNull()) }
-    val text by produceState<String?>(null) { value = runCatching { api.readNotice(notice) }.getOrDefault("") }
+    val body by produceState<NoticeBody?>(null) { value = runCatching { api.openNotice(notice) }.getOrDefault(NoticeBody("", false)) }
+    val text = body?.text
     val a = attachment
     // L'allegato si scarica dopo aver segnato la circolare come letta: prima Classeviva risponde 404.
     var attempt by remember { mutableIntStateOf(0) }
@@ -353,7 +355,7 @@ fun NoticeScreen(api: Api, notice: Notice, onClose: () -> Unit) {
     SubScreen(notice.title, onClose, actions = { PdfActions(doc, a?.name?.removeSuffix(".pdf") ?: notice.title) }) {
         PdfViewer(
             doc,
-            headerItems = if (many) 3 else 1,
+            headerItems = (if (many) 3 else 1) + (if (notice.actions.isNotEmpty()) 1 else 0),
             title = a?.name?.removeSuffix(".pdf") ?: notice.title,
             prefix = if (many) "Allegato ${notice.attachments.indexOf(attachment) + 1}/${notice.attachments.size} · " else "",
             empty = if (a == null) (if (text == null) "Caricamento…" else "Nessun allegato") else null,
@@ -369,6 +371,7 @@ fun NoticeScreen(api: Api, notice: Notice, onClose: () -> Unit) {
                         }
                     }
                 }
+                if (notice.actions.isNotEmpty()) item { NoticeActionCard(notice.actions, body?.answered == true, Modifier.appear(0)) }
                 if (many) {
                     item { Header("${notice.attachments.size} allegati da leggere") }
                     item {
@@ -391,6 +394,34 @@ fun NoticeScreen(api: Api, notice: Notice, onClose: () -> Unit) {
                 }
             }
         )
+    }
+}
+
+/**
+ * La circolare chiede firma, adesione, risposta o file: dall'app non si può ancora fare
+ * (il formato della risposta di Classeviva non è documentato e un invio sbagliato non si annulla), quindi si apre la bacheca del registro.
+ */
+@Composable
+fun NoticeActionCard(actions: List<NoticeAction>, answered: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val c = MaterialTheme.colorScheme
+    Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (answered) c.surfaceContainerHigh else c.tertiaryContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                if (answered) "Sul registro risulta già la tua risposta" else NoticeAction.summary(actions),
+                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                if (answered) "Se devi cambiarla, aprila nella bacheca del registro."
+                else "Per ora si fa dalla bacheca del registro: tocca il pulsante e cerca questa circolare.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            FilledTonalButton({ openLink(context, WebLinks.noticeboard) }) {
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Apri nel registro")
+            }
+        }
     }
 }
 

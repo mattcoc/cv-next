@@ -161,7 +161,7 @@ fun GradesScreen(all: List<Grade>, apiPeriods: List<Period>) {
         } else animItems(grades, "g-$period", 3) {
             val new = it.key in fresh
             Item(
-                it.subject, listOf(shortDate(it.date), it.type).filter(String::isNotBlank).joinToString(" · "), it.notes, expandable = true, bold = new,
+                it.subject, listOf(shortDate(it.date), it.type, it.weightLabel).filter(String::isNotBlank).joinToString(" · "), it.notes, expandable = true, bold = new,
                 leading = { GradeCircle(it) }, trailing = if (new) { { NewBadge() } } else null
             )
         }
@@ -233,7 +233,7 @@ fun SubjectSheet(subject: String, list: List<Grade>, periods: List<Period>, onDi
                         Header("${periods.firstOrNull { it.pos == pos }?.name ?: g.first().period.pretty()} · media ${g.gradeAvg()?.let(::num) ?: "–"}")
                     }
                 }
-                animItems(g, "d-$pos", i + 3) { Item(it.type.ifBlank { "Voto" }, longDate(it.date), it.notes, expandable = true, leading = { GradeCircle(it) }) }
+                animItems(g, "d-$pos", i + 3) { Item(it.type.ifBlank { "Voto" }, listOf(longDate(it.date), it.weightLabel).filter(String::isNotBlank).joinToString(" · "), it.notes, expandable = true, leading = { GradeCircle(it) }) }
             }
         }
     }
@@ -244,7 +244,7 @@ fun SubjectSheet(subject: String, list: List<Grade>, periods: List<Period>, onDi
 fun TargetCard(list: List<Grade>, periods: List<Period>) {
     val c = MaterialTheme.colorScheme
     val pos = periods.firstOrNull { it.current }?.pos ?: list.maxOfOrNull { it.periodPos } ?: return
-    val values = list.filter { it.periodPos == pos && it.counts }.mapNotNull { it.decimal }
+    val values = list.filter { it.periodPos == pos }.tally()
     val periodName = periods.firstOrNull { it.pos == pos }?.name ?: list.firstOrNull { it.periodPos == pos }?.period?.pretty().orEmpty()
     var target by rememberSaveable { mutableIntStateOf(6) }
     Card(colors = CardDefaults.cardColors(containerColor = c.surfaceContainerHigh)) {
@@ -268,7 +268,7 @@ fun TrendCard(list: List<Grade>) {
     val points = list.filter { it.counts && it.decimal != null }.sortedBy { it.date }
     if (points.size < 2) return
     val c = MaterialTheme.colorScheme
-    val averages = points.indices.map { i -> points.subList(0, i + 1).mapNotNull { it.decimal }.average() }
+    val averages = points.indices.map { i -> points.subList(0, i + 1).gradeAvg() ?: points[i].decimal!! }
     var picked by remember(points) { mutableIntStateOf(points.lastIndex) }
     val dotColors = points.map { gradeColors(it.decimal).first }
     val lineColor = c.primary
@@ -290,7 +290,7 @@ fun TrendCard(list: List<Grade>) {
             }
             val g = points[picked]
             Text(
-                "${g.value} · ${g.type.ifBlank { "Voto" }} · ${shortDate(g.date)} · media ${num(averages[picked])}",
+                "${listOf(g.value, g.type.ifBlank { "Voto" }, g.weightLabel.lowercase(), shortDate(g.date)).filter(String::isNotBlank).joinToString(" · ")} · media ${num(averages[picked])}",
                 style = MaterialTheme.typography.bodyMedium, color = c.onSurface
             )
             Canvas(

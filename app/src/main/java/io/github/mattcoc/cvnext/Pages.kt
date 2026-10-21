@@ -438,6 +438,8 @@ fun openFile(context: Context, file: File) {
 object WebLinks {
     const val home = "$WEB/home/app/default/menu_webinfoschool_studenti.php"
     const val meetings = "$WEB/fml/app/default/genitori_colloqui.php"
+    /** Bacheca del registro web: firme, adesioni e risposte alle circolari si fanno da qui. */
+    const val noticeboard = "$WEB/sif/app/default/bacheca_personale.php"
     const val desk = "$WEB/fml/app/default/alunni_sportello.php"
     const val certificates = "$WEB/cvv/app/default/att_cert_studente.php"
     const val payments = "$WEB/pfo/app/default/scadenze.php"

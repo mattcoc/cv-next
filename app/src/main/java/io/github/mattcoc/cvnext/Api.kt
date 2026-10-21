@@ -23,8 +23,8 @@ class ChoiceNeeded(val choices: List<Student>) : Exception("Scegli lo studente")
 
 data class Student(val ident: String, val name: String, val school: String)
 
-/** [key] distingue gli studenti che condividono le stesse credenziali. */
-data class Account(val key: String, val uid: String, val name: String)
+/** [key] distingue gli studenti che condividono le stesse credenziali; [last] è il cognome come lo dà il registro. */
+data class Account(val key: String, val uid: String, val name: String, val last: String = "")
 
 /** Nel contesto di [CacheOnly] le chiamate leggono solo i dati salvati, senza usare la rete. */
 object CacheOnly : AbstractCoroutineContextElement(Key) {
@@ -46,7 +46,7 @@ class Api(context: Context, private val fixed: String? = null) {
 
     private fun account() = stored().firstOrNull { it.key() == current }
 
-    val accounts get() = stored().map { Account(it.key(), it.getString("uid"), it.optString("name")) }
+    val accounts get() = stored().map { Account(it.key(), it.getString("uid"), it.optString("name"), it.optString("last")) }
     val current get() = fixed ?: store.get("current")
     val name get() = account()?.optString("name").orEmpty()
     val uid get() = account()?.optString("uid").orEmpty()
@@ -86,6 +86,10 @@ class Api(context: Context, private val fixed: String? = null) {
     private fun saveSession(key: String, res: JSONObject) {
         store.put("token|$key", res.getString("token"))
         store.put("id|$key", res.optString("ident").filter { it.isDigit() })
+        // Il cognome serve per riconoscere il proprio nome in agenda anche con due nomi di battesimo.
+        val last = res.optString("lastName").trim()
+        val list = stored()
+        list.firstOrNull { it.key() == key }?.takeIf { last.isNotBlank() && it.optString("last") != last }?.let { it.put("last", last); save(list) }
     }
 
     fun switchTo(key: String) = store.put("current", key)
@@ -143,8 +147,8 @@ class Api(context: Context, private val fixed: String? = null) {
         return File(File(cacheRoot, safe(key)), "$name.json")
     }
 
-    private suspend fun json(method: String, path: String): JSONObject {
-        val file = cacheFile(method, path)
+    private suspend fun json(method: String, path: String, cacheAs: String? = null): JSONObject {
+        val file = cacheFile(method, cacheAs ?: path)
         if (offline()) {
             return withContext(Dispatchers.IO) {
                 file?.takeIf { it.exists() }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() }
@@ -156,6 +160,9 @@ class Api(context: Context, private val fixed: String? = null) {
     }
 
     suspend fun get(path: String) = json("GET", path)
+
+    /** Come [get], ma la copia salvata ha un nome a parte: serve quando lo stesso percorso cambia solo nelle date. */
+    suspend fun get(path: String, cacheAs: String) = json("GET", path, cacheAs)
 
     /** Le API del registro web nuovo (rest/w1) con i cookie della sessione web, salvate come le altre per l'uso offline. */
     suspend fun webGet(path: String): JSONObject {

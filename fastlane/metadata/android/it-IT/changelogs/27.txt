@@ -1,0 +1,8 @@
+Novità
+• Voti: le medie tengono conto del peso di ogni voto, come nel registro; i voti che non pesano il 100% mostrano la percentuale, e "Quanto devo prendere?" ne tiene conto
+• Circolari: si vede quali chiedono firma, adesione o risposta, con un filtro apposito e un pulsante per farlo dalla bacheca del registro
+Correzioni
+• Compiti: se il registro web non risponde per un momento, i compiti restano visibili e non arrivano più notifiche doppie per compiti già noti
+• Verifiche: l'elenco di tutte le verifiche dell'anno funziona correttamente anche senza connessione
+• Il tuo nome: di base viene cercato il cognome dato dal registro, così funziona anche con due nomi di battesimo
+• Notifiche: riattivando un tipo di notifica spento non arrivano più tutte le novità accumulate nel frattempo

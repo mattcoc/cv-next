@@ -172,7 +172,7 @@ extension Api {
     func notices() async throws -> [Notice] {
         try await get("/noticeboard").list("items").map { it in
             Notice(
-                title: it.str("cntTitle"), date: $0.str("pubDT"), read: it.bool("readStatus"), category: it.str("cntCategory"),
+                title: it.str("cntTitle"), date: it.str("pubDT"), read: it.bool("readStatus"), category: it.str("cntCategory"),
                 code: it.str("evtCode"), id: it.int("pubId"),
                 attachments: it.list("attachments").map { Attachment(name: $0.str("fileName"), num: $0.int("attachNum", 1)) },
                 actions: NoticeAction.allCases.filter { a in it.bool(a.rawValue) }

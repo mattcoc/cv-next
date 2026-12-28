@@ -333,6 +333,7 @@ data class Tally(val sum: Double, val weight: Double) {
     val avg get() = if (weight > 0) sum / weight else null
 }
 fun List<Grade>.tally() = filter { it.counts && it.decimal != null && it.weight > 0 }.let { l -> Tally(l.sumOf { it.decimal!! * it.weight }, l.sumOf { it.weight }) }
+@JvmName("doubleTally")
 fun List<Double>.tally() = Tally(sum(), size.toDouble())
 
 /** Media ponderata dei voti che fanno media, come nel registro. */

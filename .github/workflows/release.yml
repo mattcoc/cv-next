@@ -55,7 +55,7 @@ jobs:
             echo "## Novità"
             echo
             if [ -f "$CHANGELOG" ]; then
-              sed -E '1{/^(Novità|Correzioni)$/d}; s/^• /- /' "$CHANGELOG"
+              sed -E '1{/^(Novità|Correzioni)$/d}; s/^(Novità|Correzioni)$/\n## \1\n/; s/^• /- /' "$CHANGELOG"
             elif [ -n "$PREV" ]; then
               git log "$PREV..HEAD" --no-merges --format='- %s' -- app
             else

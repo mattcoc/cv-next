@@ -170,12 +170,12 @@ extension Api {
     }
 
     func notices() async throws -> [Notice] {
-        try await get("/noticeboard").list("items").map {
+        try await get("/noticeboard").list("items").map { it in
             Notice(
-                title: $0.str("cntTitle"), date: $0.str("pubDT"), read: $0.bool("readStatus"), category: $0.str("cntCategory"),
-                code: $0.str("evtCode"), id: $0.int("pubId"),
-                attachments: $0.list("attachments").map { Attachment(name: $0.str("fileName"), num: $0.int("attachNum", 1)) },
-                actions: NoticeAction.allCases.filter { a in $0.bool(a.rawValue) }
+                title: it.str("cntTitle"), date: $0.str("pubDT"), read: it.bool("readStatus"), category: it.str("cntCategory"),
+                code: it.str("evtCode"), id: it.int("pubId"),
+                attachments: it.list("attachments").map { Attachment(name: $0.str("fileName"), num: $0.int("attachNum", 1)) },
+                actions: NoticeAction.allCases.filter { a in it.bool(a.rawValue) }
             )
         }.sorted { $0.date > $1.date }
     }
